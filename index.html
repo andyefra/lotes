@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="es"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consulta de lotes</title>
+<style>
+  :root {
+    --azul: #1f4e79; --azul-claro: #e8f0f8; --gris: #5f6b7a; --gris-claro: #f3f5f7;
+    --borde: #d5dbe1; --rojo: #c0392b; --verde: #1e7a46; --texto: #1d2733;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; color: var(--texto); background: var(--gris-claro); }
+  header { background: var(--azul); color: #fff; padding: 14px 24px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  header h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  header p { margin: 2px 0 0; font-size: 13px; opacity: .85; }
+  .acciones-archivo { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  main { padding: 20px 24px; }
+  .panel { background: #fff; border: 1px solid var(--borde); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .filtros { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; }
+  .campo { display: flex; flex-direction: column; gap: 4px; }
+  .campo label { font-size: 12px; font-weight: 600; color: var(--gris); text-transform: uppercase; letter-spacing: .03em; }
+  .campo input { width: 260px; padding: 8px 10px; border: 1px solid var(--borde); border-radius: 6px; font-size: 14px; }
+  .campo input:focus { outline: 2px solid var(--azul); border-color: var(--azul); }
+  .campo input:disabled { background: var(--gris-claro); cursor: not-allowed; }
+  .paso { display: inline-block; width: 18px; height: 18px; border-radius: 50%; background: var(--azul); color: #fff;
+          font-size: 11px; text-align: center; line-height: 18px; margin-right: 4px; }
+  button, .boton { padding: 9px 16px; border: 0; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer;
+                   font-family: inherit; display: inline-block; }
+  .primario { background: var(--azul); color: #fff; }
+  .secundario { background: #fff; color: var(--gris); border: 1px solid var(--borde); }
+  .claro { background: #fff; color: var(--azul); }
+  .exportar { background: var(--verde); color: #fff; margin-left: auto; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .estado { font-size: 13px; color: var(--gris); margin: 0 0 10px; }
+  .error { color: var(--rojo); font-weight: 600; }
+  .tabla-cont { overflow: auto; max-height: 62vh; border: 1px solid var(--borde); border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; background: #fff; }
+  th { position: sticky; top: 0; background: var(--azul-claro); color: var(--azul); text-align: left;
+       padding: 8px 10px; border-bottom: 2px solid var(--azul); white-space: nowrap; text-transform: uppercase; font-size: 12px; }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--borde); white-space: nowrap; }
+  tbody tr:nth-child(even) { background: #fafbfc; }
+  tbody tr:hover { background: var(--azul-claro); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .vacio { padding: 30px; text-align: center; color: var(--gris); }
+  .paginacion { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 10px; font-size: 13px; color: var(--gris); }
+  .paginacion button { padding: 6px 12px; font-size: 13px; }
+  #archivo { display: none; }
+
+  /* Pantalla de acceso (página exportada) y cuadro de exportación */
+  #acceso { position: fixed; inset: 0; background: var(--gris-claro); display: flex; align-items: center;
+            justify-content: center; z-index: 10; }
+  #acceso[hidden] { display: none; }
+  .tarjeta { background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: 28px; width: 340px;
+             box-shadow: 0 8px 24px rgba(31, 78, 121, .12); }
+  .tarjeta h2, dialog h2 { margin: 0 0 4px; font-size: 18px; color: var(--azul); }
+  .tarjeta p.sub, dialog p.sub { margin: 0 0 18px; font-size: 13px; color: var(--gris); }
+  .tarjeta .campo, dialog .campo { margin-bottom: 12px; }
+  .tarjeta .campo input, dialog .campo input { width: 100%; }
+  .tarjeta button { width: 100%; margin-top: 6px; }
+  .msg { min-height: 18px; font-size: 13px; margin: 8px 0 0; }
+  .msg.error { color: var(--rojo); }
+  body.bloqueado header, body.bloqueado main { visibility: hidden; }
+  dialog { border: 1px solid var(--borde); border-radius: 10px; padding: 24px; width: 380px; }
+  dialog::backdrop { background: rgba(29, 39, 51, .45); }
+  dialog .aviso { font-size: 12px; color: var(--gris); background: var(--gris-claro); border-radius: 6px; padding: 8px 10px; margin: 4px 0 12px; }
+  dialog .botones { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+</style>
+</head>
+<body class="bloqueado">
+<header>
+  <div>
+    <h1>Consulta de lotes</h1>
+    <p id="info-archivo">Cargue un archivo CSV para comenzar</p>
+  </div>
+  
+</header>
+<main>
+  <section class="panel">
+    <form id="form" class="filtros" autocomplete="off">
+      <div class="campo">
+        <label for="lote"><span class="paso">1</span>Lote (completo o parcial)</label>
+        <input id="lote" placeholder="Ej.: L285 o L28521E" disabled="">
+      </div>
+      <div class="campo">
+        <label for="cliente"><span class="paso">2</span>Cliente (opcional)</label>
+        <input id="cliente" placeholder="Primero busque un lote" disabled="">
+      </div>
+      <button type="submit" id="buscar" class="primario" disabled="">Buscar</button>
+      <button type="button" id="limpiar" class="secundario">Limpiar</button>
+      <button type="button" id="exportar-excel" class="exportar" disabled="">Exportar a Excel</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <p id="estado" class="estado">Cargue un archivo CSV para comenzar.</p>
+    <div class="tabla-cont">
+      <table>
+        <thead><tr id="encabezado"></tr></thead>
+        <tbody id="cuerpo"><tr><td class="vacio">Sin resultados</td></tr></tbody>
+      </table>
+    </div>
+    <div class="paginacion" id="paginacion" hidden="">
+      <button type="button" class="secundario" id="anterior">‹ Anterior</button>
+      <span id="pagina-info"></span>
+      <button type="button" class="secundario" id="siguiente">Siguiente ›</button>
+    </div>
+  </section>
+</main>
+
+<!-- Pantalla de acceso: solo se muestra en la página exportada (datos cifrados) -->
+<div id="acceso">
+  <form class="tarjeta" id="form-acceso" autocomplete="off">
+    <h2>Consulta de lotes</h2>
+    <p class="sub">Ingrese sus credenciales para ver la información.</p>
+    <div class="campo">
+      <label for="acc-usuario">Usuario</label>
+      <input id="acc-usuario" autocomplete="username" required="">
+    </div>
+    <div class="campo">
+      <label for="acc-clave">Contraseña</label>
+      <input id="acc-clave" type="password" autocomplete="current-password" required="">
+    </div>
+    <button type="submit" class="primario" id="acc-entrar">Ingresar</button>
+    <p class="msg" id="acc-msg"></p>
+  </form>
+</div>
+
+<!-- Cuadro para definir usuario y contraseña al exportar (no se incluye en la página exportada) -->
+
+
+<!-- Datos cifrados: los rellena el botón "Exportar HTML con datos". No editar a mano. -->
+<script id="datos-embebidos">window.CSV_CIFRADO = {"v":1,"iter":600000,"comp":"gzip","sal":"womQzYNaUxo6KRjny+qBLw==","iv":"8caOJyobFltPkzKi","datos":"M4aMRXXZu5TyHDajDJxdYv9NIs5OMJBMcKRhAHH8cq1E/g7rFgXtHH0fGaJyNZXM42ZuotdbiRZfNT9PoVO+ybei7Vl3g5DK/S7qHIW/e+CQLJ92cwSPEtkgt7Fb+VODkeeH/YcCqFLX43G3CarrmFH1q9TS6ehmWaFjgVJPLTweZnO6secr6RF6OTOWev+7mr17TPSejgz+5IYrO1WyicMyhzm1Pv9q8N6mjWLpcdSCDFZW7nBnydq1TYulF1WEVCrL62rb+DncxPOxtMfph+GmHAMiIDjl1l6kA6SXQaSI+cIYQf1bA66tQra1WlvE0I3fPgkkooPFURxmK3rhHOFRCVlfSnRSqCvHZZda3usw1GQo6pHrY7uuiTK3qg3kajaBWVZbXFA4gLdy2kfVtjcCpqaWWr9ceiuaO0f93G9VvB9uhArexV1RHSffoNX/XZSwTVfiAYgt5IiXfg=="};</script>
+
+<script>
+(function () {
+  "use strict";
+
+  // Plantilla limpia de la página, tomada antes de cualquier cambio, para generar el HTML exportado
+  const PLANTILLA = document.documentElement.cloneNode(true);
+
+  // Columnas a mostrar: [encabezado en pantalla, columna en el CSV]
+  const COLUMNAS = [
+    ["factura", "fact"], ["fecha", "fecha"], ["producto", "prod"], ["cant", "cant"],
+    ["punit", "punt"], ["costo", "coste"], ["venta", "valo"], ["desc", "desc"],
+    ["lote", "lote"], ["felab", "elab"], ["fvenc", "venc"], ["cliente", "clie"], ["regi", "regi"],
+  ];
+  const ENCABEZADOS = COLUMNAS.map((c) => c[0]);
+  const COLUMNAS_FECHA = new Set(["fecha", "elab", "venc"]);
+  const COLUMNAS_NUMERICAS = new Set(["cant", "punit", "costo", "venta", "desc"]);
+  const FILAS_POR_PAGINA = 500;
+  const MESES = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12,
+                  jan: 1, apr: 4, aug: 8, dec: 12 };
+
+  const $ = (id) => document.getElementById(id);
+  const inLote = $("lote"), inCliente = $("cliente");
+  const btnBuscar = $("buscar"), btnExcel = $("exportar-excel"), btnHtml = $("exportar-html");
+
+  let datos = [];          // filas ya convertidas (arreglos en el orden de COLUMNAS)
+  let indiceLote = [];     // lote en mayúsculas, para buscar rápido
+  let indiceCliente = [];  // cliente en mayúsculas
+  let textoFuente = "";    // CSV original, para embeberlo
+  let nombreFuente = "";
+  let resultado = [];      // índices de filas encontradas
+  let pagina = 0;
+  let loteBuscado = "", clienteBuscado = "";
+
+  // ---------- Utilidades ----------
+  const dos = (n) => String(n).padStart(2, "0");
+
+  function formatearFecha(texto) {
+    texto = (texto || "").trim();
+    if (!texto) return "";
+    const p = texto.split(/[-\/]/);
+    if (p.length === 3) {
+      const mesTxt = p[1].toLowerCase().slice(0, 3);
+      if (MESES[mesTxt] && /^\d+$/.test(p[0]) && /^\d+$/.test(p[2])) {
+        let anio = parseInt(p[2], 10);
+        if (anio < 100) anio += 2000;
+        return `${anio}/${dos(MESES[mesTxt])}/${dos(parseInt(p[0], 10))}`;
+      }
+      if (/^\d{4}$/.test(p[0]) && /^\d+$/.test(p[1]) && /^\d+$/.test(p[2])) return `${p[0]}/${dos(p[1])}/${dos(p[2])}`;
+      if (/^\d+$/.test(p[0]) && /^\d+$/.test(p[1]) && /^\d{4}$/.test(p[2])) return `${p[2]}/${dos(p[1])}/${dos(p[0])}`;
+    }
+    return texto;
+  }
+
+  function ahora() {
+    const d = new Date();
+    return `${d.getFullYear()}/${dos(d.getMonth() + 1)}/${dos(d.getDate())} ${dos(d.getHours())}:${dos(d.getMinutes())}`;
+  }
+
+  function sello() {
+    const d = new Date();
+    return `${d.getFullYear()}${dos(d.getMonth() + 1)}${dos(d.getDate())}_${dos(d.getHours())}${dos(d.getMinutes())}`;
+  }
+
+  function mostrarEstado(texto, esError) {
+    $("estado").textContent = texto;
+    $("estado").classList.toggle("error", !!esError);
+  }
+
+  function descargar(contenido, nombre, tipo) {
+    const url = URL.createObjectURL(new Blob([contenido], { type: tipo }));
+    const a = document.createElement("a");
+    a.href = url; a.download = nombre;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  // ---------- Lectura del CSV ----------
+  // Parser con soporte de comillas; detecta el separador (; , o tabulador) en la primera línea.
+  function parsearCSV(texto) {
+    if (texto.charCodeAt(0) === 0xfeff) texto = texto.slice(1);
+    const fin = texto.indexOf("\n");
+    const primera = fin < 0 ? texto : texto.slice(0, fin);
+    const cuenta = (c) => primera.split(c).length;
+    const sep = [";", "\t", ","].reduce((a, b) => (cuenta(b) > cuenta(a) ? b : a));
+
+    const filas = [];
+    let fila = [], campo = "", comillas = false, i = 0;
+    const n = texto.length;
+    while (i < n) {
+      const c = texto[i];
+      if (comillas) {
+        if (c === '"') {
+          if (texto[i + 1] === '"') { campo += '"'; i += 2; continue; }
+          comillas = false; i++; continue;
+        }
+        campo += c; i++; continue;
+      }
+      if (c === '"') { comillas = true; i++; continue; }
+      if (c === sep) { fila.push(campo); campo = ""; i++; continue; }
+      if (c === "\r") { i++; continue; }
+      if (c === "\n") {
+        fila.push(campo); campo = "";
+        if (fila.length > 1 || fila[0] !== "") filas.push(fila);
+        fila = []; i++; continue;
+      }
+      // Avance rápido por texto normal
+      let j = i + 1;
+      while (j < n) {
+        const d = texto[j];
+        if (d === sep || d === "\n" || d === "\r" || d === '"') break;
+        j++;
+      }
+      campo += texto.slice(i, j); i = j;
+    }
+    if (campo !== "" || fila.length) { fila.push(campo); if (fila.length > 1 || fila[0] !== "") filas.push(fila); }
+    return filas;
+  }
+
+  function cargarTexto(texto, nombre, origen) {
+    const t0 = performance.now();
+    const filas = parsearCSV(texto);
+    if (filas.length < 1) throw new Error("El archivo está vacío.");
+
+    const cab = filas[0].map((h) => h.trim().toLowerCase());
+    const posiciones = COLUMNAS.map(([, col]) => cab.indexOf(col));
+    const faltantes = COLUMNAS.filter((c, k) => posiciones[k] < 0).map((c) => c[1]);
+    if (faltantes.includes("lote") || faltantes.includes("clie")) {
+      throw new Error(`El CSV no tiene las columnas requeridas: ${faltantes.join(", ")}. Encabezados encontrados: ${cab.join(", ")}`);
+    }
+
+    const iLote = ENCABEZADOS.indexOf("lote"), iCliente = ENCABEZADOS.indexOf("cliente");
+    datos = new Array(filas.length - 1);
+    indiceLote = new Array(filas.length - 1);
+    indiceCliente = new Array(filas.length - 1);
+    for (let r = 1; r < filas.length; r++) {
+      const orig = filas[r];
+      const fila = posiciones.map((p, k) => {
+        const v = p >= 0 ? (orig[p] || "").trim() : "";
+        return COLUMNAS_FECHA.has(COLUMNAS[k][1]) ? formatearFecha(v) : v;
+      });
+      datos[r - 1] = fila;
+      indiceLote[r - 1] = fila[iLote].toUpperCase();
+      indiceCliente[r - 1] = fila[iCliente].toUpperCase();
+    }
+
+    textoFuente = texto;
+    nombreFuente = nombre;
+    const seg = ((performance.now() - t0) / 1000).toFixed(2);
+    $("info-archivo").textContent =
+      `${origen}: ${nombre} · ${datos.length.toLocaleString("es-EC")} registros` +
+      (faltantes.length ? ` · columnas no encontradas: ${faltantes.join(", ")}` : "");
+
+    limpiar(false);
+    inLote.disabled = false; btnBuscar.disabled = false;
+    if (btnHtml) btnHtml.disabled = false;
+    mostrarEstado(`Archivo listo (${datos.length.toLocaleString("es-EC")} registros, leído en ${seg} s). Ingrese un lote y presione Buscar.`);
+    inLote.focus();
+  }
+
+  // Lee como UTF-8; si aparecen caracteres inválidos, vuelve a leer como Windows-1252 (común en exportaciones del ERP)
+  function leerArchivo(archivo) {
+    mostrarEstado(`Leyendo ${archivo.name}…`);
+    const leer = (codificacion) => new Promise((ok, mal) => {
+      const r = new FileReader();
+      r.onload = () => ok(r.result);
+      r.onerror = () => mal(r.error);
+      r.readAsText(archivo, codificacion);
+    });
+    leer("utf-8")
+      .then((t) => (t.includes("�") ? leer("windows-1252") : t))
+      .then((t) => cargarTexto(t, archivo.name, "Archivo"))
+      .catch((e) => mostrarEstado(e.message || String(e), true));
+  }
+
+  // ---------- Búsqueda ----------
+  function buscar() {
+    const lote = inLote.value.trim();
+    if (!lote) { inLote.focus(); return; }
+    if (lote.toUpperCase() !== loteBuscado.toUpperCase()) inCliente.value = "";
+    const cliente = inCliente.value.trim();
+    const L = lote.toUpperCase(), C = cliente.toUpperCase();
+
+    // Primero lote; luego, sobre ese resultado, cliente
+    const res = [];
+    for (let k = 0; k < indiceLote.length; k++) {
+      if (indiceLote[k].includes(L) && (!C || indiceCliente[k].includes(C))) res.push(k);
+    }
+    resultado = res; pagina = 0;
+    loteBuscado = lote; clienteBuscado = cliente;
+    inCliente.disabled = false;
+    inCliente.placeholder = "Nombre del cliente (completo o parcial)";
+    btnExcel.disabled = res.length === 0;
+
+    const filtro = cliente ? ` y cliente que contiene "${cliente}"` : "";
+    mostrarEstado(`${res.length.toLocaleString("es-EC")} registro(s) para el lote que contiene "${lote}"${filtro}.`);
+    pintar();
+  }
+
+  function pintar() {
+    const enc = $("encabezado"), cuerpo = $("cuerpo");
+    enc.replaceChildren(...ENCABEZADOS.map((c) => {
+      const th = document.createElement("th");
+      th.textContent = c;
+      if (COLUMNAS_NUMERICAS.has(c)) th.className = "num";
+      return th;
+    }));
+
+    if (!resultado.length) {
+      cuerpo.innerHTML = `<tr><td class="vacio" colspan="${ENCABEZADOS.length}">Sin resultados</td></tr>`;
+      $("paginacion").hidden = true;
+      return;
+    }
+
+    const paginas = Math.ceil(resultado.length / FILAS_POR_PAGINA);
+    const desde = pagina * FILAS_POR_PAGINA;
+    const hasta = Math.min(desde + FILAS_POR_PAGINA, resultado.length);
+    const frag = document.createDocumentFragment();
+    for (let k = desde; k < hasta; k++) {
+      const fila = datos[resultado[k]];
+      const tr = document.createElement("tr");
+      for (let c = 0; c < ENCABEZADOS.length; c++) {
+        const td = document.createElement("td");
+        td.textContent = fila[c];
+        if (COLUMNAS_NUMERICAS.has(ENCABEZADOS[c])) td.className = "num";
+        tr.appendChild(td);
+      }
+      frag.appendChild(tr);
+    }
+    cuerpo.replaceChildren(frag);
+    $("paginacion").hidden = paginas <= 1;
+    $("pagina-info").textContent =
+      `Filas ${(desde + 1).toLocaleString("es-EC")}–${hasta.toLocaleString("es-EC")} de ${resultado.length.toLocaleString("es-EC")} · página ${pagina + 1} de ${paginas}`;
+    $("anterior").disabled = pagina === 0;
+    $("siguiente").disabled = pagina >= paginas - 1;
+    document.querySelector(".tabla-cont").scrollTop = 0;
+  }
+
+  function limpiar(enfocar = true) {
+    inLote.value = ""; inCliente.value = ""; loteBuscado = ""; clienteBuscado = "";
+    resultado = []; pagina = 0;
+    inCliente.disabled = true; inCliente.placeholder = "Primero busque un lote";
+    btnExcel.disabled = true;
+    $("encabezado").replaceChildren();
+    $("cuerpo").innerHTML = '<tr><td class="vacio">Sin resultados</td></tr>';
+    $("paginacion").hidden = true;
+    if (datos.length) mostrarEstado("Ingrese un lote y presione Buscar.");
+    if (enfocar) inLote.focus();
+  }
+
+  // ---------- Exportaciones ----------
+  // Excel: CSV con BOM UTF-8 y separador ";" con los resultados de la búsqueda actual (todas las páginas)
+  function exportarExcel() {
+    const celda = (v) => (/[";\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const lineas = [ENCABEZADOS.join(";")];
+    for (const k of resultado) lineas.push(datos[k].map(celda).join(";"));
+    descargar("﻿" + lineas.join("\r\n") + "\r\n", `lotes_${sello()}.csv`, "text/csv;charset=utf-8");
+  }
+
+  // ---------- Cifrado (Web Crypto del navegador: PBKDF2-SHA256 + AES-256-GCM, datos comprimidos con gzip) ----------
+  const ITERACIONES = 600000;
+  const hayCrypto = !!(window.crypto && crypto.subtle);
+  const hayCompresion = typeof CompressionStream === "function" && typeof DecompressionStream === "function";
+
+  function aBase64(bytes) {
+    const partes = [];
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      partes.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)));
+    }
+    return btoa(partes.join(""));
+  }
+
+  function deBase64(texto) {
+    const bin = atob(texto);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  async function transformar(bytes, flujo) {
+    const s = new Blob([bytes]).stream().pipeThrough(flujo);
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  }
+
+  // El usuario no distingue mayúsculas/minúsculas; la contraseña sí
+  async function derivarClave(usuario, clave, sal, iteraciones) {
+    const material = await crypto.subtle.importKey(
+      "raw", new TextEncoder().encode(usuario.trim().toLowerCase() + "\u0000" + clave),
+      "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", hash: "SHA-256", salt: sal, iterations: iteraciones },
+      material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+
+  async function cifrar(objeto, usuario, clave) {
+    let bytes = new TextEncoder().encode(JSON.stringify(objeto));
+    if (hayCompresion) bytes = await transformar(bytes, new CompressionStream("gzip"));
+    const sal = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const llave = await derivarClave(usuario, clave, sal, ITERACIONES);
+    const cifrado = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, llave, bytes));
+    return { v: 1, iter: ITERACIONES, comp: hayCompresion ? "gzip" : "", sal: aBase64(sal), iv: aBase64(iv), datos: aBase64(cifrado) };
+  }
+
+  // Lanza error si el usuario o la contraseña no son correctos (AES-GCM verifica la integridad)
+  async function descifrar(paquete, usuario, clave) {
+    const llave = await derivarClave(usuario, clave, deBase64(paquete.sal), paquete.iter);
+    let bytes = new Uint8Array(await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: deBase64(paquete.iv) }, llave, deBase64(paquete.datos)));
+    if (paquete.comp === "gzip") bytes = await transformar(bytes, new DecompressionStream("gzip"));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  // HTML: copia de esta página, solo de consulta, con el CSV completo cifrado dentro
+  const dlg = $("dlg-exportar");
+
+  function abrirDialogoExportar() {
+    if (!hayCrypto) {
+      mostrarEstado("Este navegador no permite cifrar. Use Chrome, Edge o Firefox actualizados.", true);
+      return;
+    }
+    $("exp-msg").textContent = ""; $("exp-msg").classList.remove("error");
+    $("exp-clave").value = ""; $("exp-clave2").value = "";
+    dlg.showModal();
+    $("exp-usuario").focus();
+  }
+
+  async function exportarHtml(e) {
+    e.preventDefault();
+    const usuario = $("exp-usuario").value.trim();
+    const clave = $("exp-clave").value, clave2 = $("exp-clave2").value;
+    const msg = $("exp-msg");
+    const error = (t) => { msg.textContent = t; msg.classList.add("error"); };
+    if (!usuario) return error("Ingrese el usuario.");
+    if (clave.length < 12) return error("La contraseña debe tener al menos 12 caracteres.");
+    if (clave !== clave2) return error("Las contraseñas no coinciden.");
+
+    $("exp-generar").disabled = true;
+    msg.classList.remove("error"); msg.textContent = "Cifrando datos…";
+    try {
+      const paquete = await cifrar({ nombre: nombreFuente, generado: ahora(), texto: textoFuente }, usuario, clave);
+
+      const copia = PLANTILLA.cloneNode(true);
+      // Sin botones "Cargar CSV" / "Exportar HTML con datos" ni el cuadro de exportación
+      copia.querySelector(".acciones-archivo").remove();
+      copia.querySelector("#dlg-exportar").remove();
+      // Arranca bloqueada, mostrando la pantalla de acceso
+      copia.querySelector("body").classList.add("bloqueado");
+      copia.querySelector("#acceso").removeAttribute("hidden");
+      // Base64 y JSON no contienen "</", así que no pueden cerrar la etiqueta <script>
+      copia.querySelector("#datos-embebidos").textContent = "window.CSV_CIFRADO = " + JSON.stringify(paquete) + ";";
+
+      const html = "<!DOCTYPE html>\n" + copia.outerHTML;
+      const base = nombreFuente.replace(/\.[^.]+$/, "") || "datos";
+      descargar(html, `consulta_${base}_${sello()}.html`, "text/html;charset=utf-8");
+      dlg.close();
+      mostrarEstado(`HTML protegido generado (${(html.length / 1048576).toFixed(1)} MB). Guarde el usuario y la contraseña en un lugar seguro.`);
+    } catch (err) {
+      error("No se pudo generar el archivo: " + (err.message || err));
+    } finally {
+      $("exp-generar").disabled = false;
+      $("exp-clave").value = ""; $("exp-clave2").value = "";
+    }
+  }
+
+  // Pantalla de acceso de la página exportada
+  async function ingresar(e) {
+    e.preventDefault();
+    const msg = $("acc-msg"), boton = $("acc-entrar");
+    if (!hayCrypto) {
+      msg.textContent = "Este navegador no permite descifrar los datos. Use Chrome, Edge o Firefox actualizados.";
+      msg.className = "msg error";
+      return;
+    }
+    boton.disabled = true;
+    msg.className = "msg"; msg.textContent = "Verificando…";
+    let carga;
+    try {
+      carga = await descifrar(window.CSV_CIFRADO, $("acc-usuario").value, $("acc-clave").value);
+    } catch (err) {
+      msg.className = "msg error"; msg.textContent = "Usuario o contraseña incorrectos.";
+      $("acc-clave").value = ""; $("acc-clave").focus();
+      boton.disabled = false;
+      return;
+    }
+    try {
+      cargarTexto(carga.texto, carga.nombre || "datos.csv", `Datos (generado ${carga.generado || ""})`);
+      $("acc-clave").value = ""; msg.textContent = "";
+      $("acceso").hidden = true;
+      document.body.classList.remove("bloqueado");
+      inLote.focus();
+    } catch (err) {
+      msg.className = "msg error"; msg.textContent = "Error al leer los datos: " + err.message;
+      boton.disabled = false;
+    }
+  }
+
+  // ---------- Eventos ----------
+  // En la página exportada estos botones no existen
+  if ($("archivo")) {
+    $("archivo").addEventListener("change", (e) => {
+      const f = e.target.files[0];
+      if (f) leerArchivo(f);
+      e.target.value = "";
+    });
+  }
+  $("form").addEventListener("submit", (e) => { e.preventDefault(); buscar(); });
+  $("limpiar").addEventListener("click", () => limpiar());
+  $("anterior").addEventListener("click", () => { if (pagina > 0) { pagina--; pintar(); } });
+  $("siguiente").addEventListener("click", () => { pagina++; pintar(); });
+  btnExcel.addEventListener("click", exportarExcel);
+  if (btnHtml) btnHtml.addEventListener("click", abrirDialogoExportar);
+  if (dlg) {
+    $("form-exportar").addEventListener("submit", exportarHtml);
+    $("exp-cancelar").addEventListener("click", () => dlg.close());
+  }
+  $("form-acceso").addEventListener("submit", ingresar);
+
+  // Si cambia el lote, el filtro de cliente queda bloqueado hasta volver a buscar
+  inLote.addEventListener("input", () => {
+    const cambio = inLote.value.trim().toUpperCase() !== loteBuscado.toUpperCase();
+    inCliente.disabled = cambio || !loteBuscado;
+    if (cambio) { inCliente.placeholder = "Primero busque un lote"; btnExcel.disabled = true; }
+  });
+  inCliente.addEventListener("input", () => { btnExcel.disabled = true; });
+
+  // ---------- Inicio: si la página trae datos cifrados, se pide usuario y contraseña ----------
+  if (window.CSV_CIFRADO) {
+    document.body.classList.add("bloqueado");
+    $("acceso").hidden = false;
+    $("acc-usuario").focus();
+  }
+})();
+</script></body></html>
